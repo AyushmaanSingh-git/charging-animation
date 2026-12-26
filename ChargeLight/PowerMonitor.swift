@@ -25,7 +25,7 @@ final class PowerMonitor {
         Date().timeIntervalSince(startedAt) > 0.5
     }
 
-    static func shouldTriggerLowBattery(previous: PowerState, current: PowerState) -> Bool {
+    nonisolated static func shouldTriggerLowBattery(previous: PowerState, current: PowerState) -> Bool {
         !current.plugged && previous.plugged == current.plugged && previous.level > 20 && current.level <= 20
     }
 
