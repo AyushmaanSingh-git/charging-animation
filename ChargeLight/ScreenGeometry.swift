@@ -63,8 +63,8 @@ enum ScreenGeometry {
                 notchCenterX: rect.midX,
                 in: snapshot
             ) {
-                rect = detected
-                radius = min(12, rect.height / 2)
+                rect = detected.rect
+                radius = detected.cornerRadius
             }
         }
 
@@ -102,13 +102,15 @@ enum ScreenGeometry {
     }
 
     /// Pure window-list matcher for Vorssaint's compact Dynamic Island window.
-    /// Converted from top-left CG coordinates into bottom-left AppKit coordinates.
+    /// Converted from top-left CG coordinates into bottom-left AppKit coordinates,
+    /// subtracting Vorssaint's top concave shoulders (`min(14, height * 0.19)` per side)
+    /// when flush with the top edge so the glow hugs the straight vertical walls.
     nonisolated static func detectIslandRect(
         screenFrame: CGRect,
         primaryTop: CGFloat,
         notchCenterX: CGFloat,
         in windows: [[String: Any]]
-    ) -> CGRect? {
+    ) -> (rect: CGRect, cornerRadius: CGFloat)? {
         let screenBounds = CGRect(
             x: screenFrame.minX,
             y: primaryTop - screenFrame.maxY,
@@ -119,7 +121,7 @@ enum ScreenGeometry {
         let maxWidth = min(screenFrame.width * 0.75, 760)
         let minLayer = Int(CGWindowLevelForKey(.statusWindow)) - 1
         let maxLayer = Int(CGWindowLevelForKey(.popUpMenuWindow))
-        var best: CGRect?
+        var best: (rect: CGRect, cornerRadius: CGFloat)?
 
         for window in windows {
             guard let owner = window[kCGWindowOwnerName as String] as? String,
@@ -143,15 +145,21 @@ enum ScreenGeometry {
                 continue
             }
 
-            if let currentBest = best, frame.width <= currentBest.width {
-                continue
-            }
-            best = CGRect(
-                x: frame.minX,
+            let isFlush = topOffset <= 1
+            let shoulder = isFlush ? min(14, frame.height * 0.19) : 0
+            let bodyWidth = max(40, frame.width - shoulder * 2)
+            let cornerRadius = isFlush ? min(28, frame.height * 0.34) : frame.height / 2
+            let bodyRect = CGRect(
+                x: frame.minX + shoulder,
                 y: screenFrame.maxY - topOffset - frame.height,
-                width: frame.width,
+                width: bodyWidth,
                 height: frame.height
             )
+
+            if let currentBest = best, bodyRect.width <= currentBest.rect.width {
+                continue
+            }
+            best = (bodyRect, cornerRadius)
         }
 
         return best

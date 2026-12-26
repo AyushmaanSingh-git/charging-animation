@@ -109,7 +109,27 @@ final class LightTests: XCTestCase {
             notchCenterX: 735,
             in: [expandedCard, menuBarIcon, hiddenIsland, compactMusic]
         )
-        XCTAssertEqual(detected, CGRect(x: 575, y: 922, width: 320, height: 34))
+        let shoulder: CGFloat = min(14, 34 * 0.19)
+        XCTAssertEqual(detected?.rect.minX ?? 0, 575 + shoulder, accuracy: 0.01)
+        XCTAssertEqual(detected?.rect.minY ?? 0, 922, accuracy: 0.01)
+        XCTAssertEqual(detected?.rect.width ?? 0, 320 - shoulder * 2, accuracy: 0.01)
+        XCTAssertEqual(detected?.rect.height ?? 0, 34, accuracy: 0.01)
+        XCTAssertEqual(detected?.cornerRadius ?? 0, 34 * 0.34, accuracy: 0.01)
+
+        let floatingCapsule: [String: Any] = [
+            kCGWindowOwnerName as String: "Vorssaint",
+            kCGWindowLayer as String: 26,
+            kCGWindowAlpha as String: 1.0,
+            kCGWindowBounds as String: CGRect(x: 575, y: 4, width: 320, height: 28).dictionaryRepresentation,
+        ]
+        let floating = ScreenGeometry.detectIslandRect(
+            screenFrame: screen,
+            primaryTop: 956,
+            notchCenterX: 735,
+            in: [floatingCapsule]
+        )
+        XCTAssertEqual(floating?.rect, CGRect(x: 575, y: 924, width: 320, height: 28))
+        XCTAssertEqual(floating?.cornerRadius ?? 0, 14, accuracy: 0.01)
 
         let none = ScreenGeometry.detectIslandRect(
             screenFrame: screen,
