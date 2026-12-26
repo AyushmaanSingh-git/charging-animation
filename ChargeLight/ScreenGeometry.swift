@@ -19,7 +19,7 @@ enum ScreenGeometry {
 
     /// Physical hardware notch rect on notched MacBooks, or a centered virtual
     /// notch rect matching Veylit's proportions on non-notched displays.
-    static func pillRect(on screen: NSScreen) -> (rect: CGRect, cornerRadius: CGFloat) {
+    static func hardwarePillRect(on screen: NSScreen) -> (rect: CGRect, cornerRadius: CGFloat) {
         let notchHeight = screen.safeAreaInsets.top
         let width: CGFloat
         let height: CGFloat
@@ -47,13 +47,123 @@ enum ScreenGeometry {
         return (rect, min(12, height / 2))
     }
 
+    /// Resolves the target pill rect once at animation start: uses manual `defaults`
+    /// overrides if set, otherwise dynamically matches Vorssaint's compact Dynamic
+    /// Island window bounds via `CGWindowListCopyWindowInfo`, falling back to the
+    /// hardware notch rect. Zero polling and zero extra permissions.
+    static func pillRect(on screen: NSScreen, windows: [[String: Any]]? = nil) -> (rect: CGRect, cornerRadius: CGFloat) {
+        var (rect, radius) = hardwarePillRect(on: screen)
+
+        if Preferences.autoDetectIsland,
+           let snapshot = windows ?? (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) {
+            let primaryTop = NSScreen.screens.first?.frame.maxY ?? screen.frame.maxY
+            if let detected = detectIslandRect(
+                screenFrame: screen.frame,
+                primaryTop: primaryTop,
+                notchCenterX: rect.midX,
+                in: snapshot
+            ) {
+                rect = detected
+                radius = min(12, rect.height / 2)
+            }
+        }
+
+        if let customWidth = Preferences.islandWidth {
+            rect = CGRect(
+                x: rect.midX - customWidth / 2,
+                y: rect.minY,
+                width: customWidth,
+                height: rect.height
+            )
+        }
+        if let customHeight = Preferences.islandHeight {
+            let topOffset = screen.frame.maxY - rect.maxY
+            rect = CGRect(
+                x: rect.minX,
+                y: screen.frame.maxY - topOffset - customHeight,
+                width: rect.width,
+                height: customHeight
+            )
+            radius = min(12, customHeight / 2)
+        }
+
+        let padding = Preferences.islandPadding
+        if padding != 0 {
+            let adjustedWidth = max(40, rect.width + padding)
+            rect = CGRect(
+                x: rect.midX - adjustedWidth / 2,
+                y: rect.minY,
+                width: adjustedWidth,
+                height: rect.height
+            )
+        }
+
+        return (rect, radius)
+    }
+
+    /// Pure window-list matcher for Vorssaint's compact Dynamic Island window.
+    /// Converted from top-left CG coordinates into bottom-left AppKit coordinates.
+    nonisolated static func detectIslandRect(
+        screenFrame: CGRect,
+        primaryTop: CGFloat,
+        notchCenterX: CGFloat,
+        in windows: [[String: Any]]
+    ) -> CGRect? {
+        let screenBounds = CGRect(
+            x: screenFrame.minX,
+            y: primaryTop - screenFrame.maxY,
+            width: screenFrame.width,
+            height: screenFrame.height
+        )
+        let minWidth: CGFloat = 120
+        let maxWidth = min(screenFrame.width * 0.75, 760)
+        let minLayer = Int(CGWindowLevelForKey(.statusWindow)) - 1
+        let maxLayer = Int(CGWindowLevelForKey(.popUpMenuWindow))
+        var best: CGRect?
+
+        for window in windows {
+            guard let owner = window[kCGWindowOwnerName as String] as? String,
+                  owner.localizedCaseInsensitiveContains("vorssaint"),
+                  let raw = window[kCGWindowBounds as String] as? [String: Any],
+                  let frame = CGRect(dictionaryRepresentation: raw as CFDictionary),
+                  frame.intersects(screenBounds) else {
+                continue
+            }
+            let alpha = (window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1.0
+            guard alpha > 0.05 else { continue }
+
+            let layer = (window[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0
+            guard layer >= minLayer, layer <= maxLayer else { continue }
+
+            let topOffset = frame.minY - screenBounds.minY
+            guard topOffset >= -2, topOffset <= 12,
+                  frame.height >= 20, frame.height <= 60,
+                  frame.width >= minWidth, frame.width <= maxWidth,
+                  abs(frame.midX - notchCenterX) <= 80 else {
+                continue
+            }
+
+            if let currentBest = best, frame.width <= currentBest.width {
+                continue
+            }
+            best = CGRect(
+                x: frame.minX,
+                y: screenFrame.maxY - topOffset - frame.height,
+                width: frame.width,
+                height: frame.height
+            )
+        }
+
+        return best
+    }
+
     static var isScreenLocked: Bool {
         (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false
     }
 
-    /// On-demand check run only when a power event fires (no polling timer).
-    static func isFullscreen(on screen: NSScreen) -> Bool {
-        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+    /// On-demand check run only when a power, moment, or wake event fires (no polling timer).
+    static func isFullscreen(on screen: NSScreen, windows: [[String: Any]]? = nil) -> Bool {
+        guard let windows = windows ?? (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) else {
             return false
         }
         let primaryTop = NSScreen.screens.first?.frame.maxY ?? screen.frame.maxY

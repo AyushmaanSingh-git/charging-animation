@@ -197,7 +197,8 @@ final class LivingLight: NSObject {
               CGDisplayIsAsleep(ScreenGeometry.displayID(screen)) == 0 else {
             return
         }
-        if !ignoreFullscreen && ScreenGeometry.isFullscreen(on: screen) {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        if !ignoreFullscreen && ScreenGeometry.isFullscreen(on: screen, windows: windows) {
             return
         }
         guard let renderer else {
@@ -205,10 +206,10 @@ final class LivingLight: NSObject {
             prepare()
             return
         }
-        play(r, on: screen, using: renderer)
+        play(r, on: screen, using: renderer, windows: windows)
     }
 
-    private func play(_ r: LightScore.Reaction, on screen: NSScreen, using renderer: LightRenderer) {
+    private func play(_ r: LightScore.Reaction, on screen: NSScreen, using renderer: LightRenderer, windows: [[String: Any]]? = nil) {
         let reuse = r.isWake ? panel : nil
         if reuse == nil {
             finish()
@@ -230,7 +231,8 @@ final class LivingLight: NSObject {
             reason: "ChargeLight animation"
         )
 
-        let (pill, cornerRadius) = ScreenGeometry.pillRect(on: screen)
+        let snapshot = windows ?? (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]])
+        let (pill, cornerRadius) = ScreenGeometry.pillRect(on: screen, windows: snapshot)
         base = LightUniforms()
         base.W = Float(size.width)
         base.H = Float(size.height)
@@ -241,7 +243,7 @@ final class LivingLight: NSObject {
         base.pillR = Float(cornerRadius)
         base.side = ChargerSide.current(on: ScreenGeometry.displayID(screen)).rawValue
         base.peak = Float(pow(min(max(screen.maximumPotentialExtendedDynamicRangeColorComponentValue, 1), 3), 1 / 2.2))
-        suppressWakeHalo = r.isWake && ScreenGeometry.isFullscreen(on: screen)
+        suppressWakeHalo = r.isWake && ScreenGeometry.isFullscreen(on: screen, windows: snapshot)
 
         // Strip rects in top-left screen points: edges only for power/glow, whole screen at 1x for wake.
         let d = Self.stripDepth

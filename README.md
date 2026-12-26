@@ -83,6 +83,14 @@ defaults write com.chargelight.mac headphonesGlow -bool true
 # Allow charging/moment edge light over full-screen apps (default: false)
 defaults write com.chargelight.mac allowFullscreen -bool false
 
+# Automatically match Vorssaint's compact Dynamic Island size at animation start (default: true)
+defaults write com.chargelight.mac autoDetectIsland -bool true
+
+# Optional: force a fixed width/height (points) or adjust horizontal width (+/- points)
+# defaults write com.chargelight.mac islandWidth -float 320
+# defaults write com.chargelight.mac islandHeight -float 34
+defaults write com.chargelight.mac islandPadding -float 0
+
 # Display target: automatic (default, prefers built-in notched display) or a CGDirectDisplayID
 defaults write com.chargelight.mac preferredDisplay -string automatic
 ```

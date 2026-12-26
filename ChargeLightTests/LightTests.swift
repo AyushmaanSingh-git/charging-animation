@@ -1,3 +1,4 @@
+import CoreGraphics
 import Metal
 import XCTest
 @testable import ChargeLight
@@ -73,6 +74,50 @@ final class LightTests: XCTestCase {
             previous: PowerState(plugged: true, level: 21),
             current: PowerState(plugged: true, level: 20)
         ))
+    }
+
+    func testVorssaintIslandDetection() {
+        let screen = CGRect(x: 0, y: 0, width: 1470, height: 956)
+        let compactMusic: [String: Any] = [
+            kCGWindowOwnerName as String: "Vorssaint",
+            kCGWindowLayer as String: 26,
+            kCGWindowAlpha as String: 1.0,
+            kCGWindowBounds as String: CGRect(x: 575, y: 0, width: 320, height: 34).dictionaryRepresentation,
+        ]
+        let expandedCard: [String: Any] = [
+            kCGWindowOwnerName as String: "Vorssaint",
+            kCGWindowLayer as String: 26,
+            kCGWindowAlpha as String: 1.0,
+            kCGWindowBounds as String: CGRect(x: 435, y: 0, width: 600, height: 220).dictionaryRepresentation,
+        ]
+        let menuBarIcon: [String: Any] = [
+            kCGWindowOwnerName as String: "Vorssaint",
+            kCGWindowLayer as String: 25,
+            kCGWindowAlpha as String: 1.0,
+            kCGWindowBounds as String: CGRect(x: 1120, y: 0, width: 32, height: 24).dictionaryRepresentation,
+        ]
+        let hiddenIsland: [String: Any] = [
+            kCGWindowOwnerName as String: "Vorssaint",
+            kCGWindowLayer as String: 26,
+            kCGWindowAlpha as String: 0.0,
+            kCGWindowBounds as String: CGRect(x: 500, y: 0, width: 470, height: 34).dictionaryRepresentation,
+        ]
+
+        let detected = ScreenGeometry.detectIslandRect(
+            screenFrame: screen,
+            primaryTop: 956,
+            notchCenterX: 735,
+            in: [expandedCard, menuBarIcon, hiddenIsland, compactMusic]
+        )
+        XCTAssertEqual(detected, CGRect(x: 575, y: 922, width: 320, height: 34))
+
+        let none = ScreenGeometry.detectIslandRect(
+            screenFrame: screen,
+            primaryTop: 956,
+            notchCenterX: 735,
+            in: [expandedCard, menuBarIcon, hiddenIsland]
+        )
+        XCTAssertNil(none)
     }
 
     @MainActor

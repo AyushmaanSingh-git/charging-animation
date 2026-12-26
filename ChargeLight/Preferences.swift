@@ -8,6 +8,10 @@ enum Preferences {
         defaults.object(forKey: key) == nil ? fallback : defaults.bool(forKey: key)
     }
 
+    private static func optionalDouble(_ key: String) -> Double? {
+        defaults.object(forKey: key) == nil ? nil : defaults.double(forKey: key)
+    }
+
     /// "auto" | "left" | "right" | "both"
     static var chargerSide: String {
         (defaults.string(forKey: "chargerSide") ?? "auto").lowercased()
@@ -41,6 +45,28 @@ enum Preferences {
     /// Soft cool glow around the notch when Bluetooth headphones/audio connect.
     static var headphonesGlow: Bool {
         bool("headphonesGlow", true)
+    }
+
+    /// Automatically match Vorssaint's compact Dynamic Island window bounds at animation start.
+    static var autoDetectIsland: Bool {
+        bool("autoDetectIsland", true)
+    }
+
+    /// Optional manual pill width override (points). Overrides auto-detection when > 0.
+    static var islandWidth: CGFloat? {
+        guard let value = optionalDouble("islandWidth"), value > 0 else { return nil }
+        return CGFloat(value)
+    }
+
+    /// Optional manual pill height override (points).
+    static var islandHeight: CGFloat? {
+        guard let value = optionalDouble("islandHeight"), value > 0 else { return nil }
+        return CGFloat(value)
+    }
+
+    /// Extra horizontal width adjustment in points (positive = wider, negative = tighter).
+    static var islandPadding: CGFloat {
+        CGFloat(optionalDouble("islandPadding") ?? 0)
     }
 
     /// "automatic" or a numeric CGDirectDisplayID string.
