@@ -13,7 +13,7 @@ enum Preferences {
         (defaults.string(forKey: "chargerSide") ?? "auto").lowercased()
     }
 
-    /// When false (default), charging edge light stays out of full-screen apps.
+    /// When false (default), charging edge light and moment glows stay out of full-screen apps.
     static var allowFullscreen: Bool {
         bool("allowFullscreen", false)
     }
@@ -21,6 +21,26 @@ enum Preferences {
     /// Play the warm reverse light when unplugging.
     static var unplugAnimation: Bool {
         bool("unplugAnimation", true)
+    }
+
+    /// Cover the display while locked/asleep and clear it with a wake animation.
+    static var wakeAnimation: Bool {
+        bool("wakeAnimation", true)
+    }
+
+    /// "silk" (default) | "ripple" | "sunrise" | "rotate"
+    static var wakeStyle: String {
+        (defaults.string(forKey: "wakeStyle") ?? WakeStyle.silk.rawValue).lowercased()
+    }
+
+    /// Soft warm glow around the notch when battery drops to <= 20% on battery.
+    static var lowBatteryGlow: Bool {
+        bool("lowBatteryGlow", true)
+    }
+
+    /// Soft cool glow around the notch when Bluetooth headphones/audio connect.
+    static var headphonesGlow: Bool {
+        bool("headphonesGlow", true)
     }
 
     /// "automatic" or a numeric CGDirectDisplayID string.

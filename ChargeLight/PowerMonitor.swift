@@ -1,28 +1,38 @@
 import Foundation
 import IOKit.ps
 
+struct PowerState: Equatable {
+    var plugged: Bool
+    var level: Int
+}
+
 @MainActor
 private enum PowerEventRouter {
     static var monitor: PowerMonitor?
 }
 
-/// Pure kernel event-driven AC power listener. Zero timers, zero polling.
+/// Pure kernel event-driven AC power and battery threshold listener. Zero timers, zero polling.
 @MainActor
 final class PowerMonitor {
     var onPowerChange: ((Bool) -> Void)?
+    var onLowBattery: (() -> Void)?
 
     private var runLoopSource: CFRunLoopSource?
-    private var lastPlugged: Bool?
+    private var lastState: PowerState?
     private var startedAt = Date.distantPast
 
     private var settled: Bool {
         Date().timeIntervalSince(startedAt) > 0.5
     }
 
+    static func shouldTriggerLowBattery(previous: PowerState, current: PowerState) -> Bool {
+        !current.plugged && previous.plugged == current.plugged && previous.level > 20 && current.level <= 20
+    }
+
     func start() {
         stop()
         startedAt = Date()
-        lastPlugged = Self.readPluggedState()
+        lastState = Self.readPowerState()
         PowerEventRouter.monitor = self
 
         let callback: @convention(c) (UnsafeMutableRawPointer?) -> Void = { _ in
@@ -49,34 +59,42 @@ final class PowerMonitor {
     }
 
     private func powerChanged() {
-        guard let plugged = Self.readPluggedState() else { return }
-        let previous = lastPlugged
-        lastPlugged = plugged
-        if settled, let previous, previous != plugged {
-            onPowerChange?(plugged)
+        guard let current = Self.readPowerState() else { return }
+        let previous = lastState
+        lastState = current
+        guard settled, let previous else { return }
+
+        if previous.plugged != current.plugged {
+            onPowerChange?(current.plugged)
+        } else if Self.shouldTriggerLowBattery(previous: previous, current: current) {
+            onLowBattery?()
         }
     }
 
-    static func readPluggedState() -> Bool? {
+    static func readPowerState() -> PowerState? {
         guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let list = IOPSCopyPowerSourcesList(snapshot)?.takeRetainedValue() as? [CFTypeRef] else {
             return nil
         }
 
-        var fallbackState: String?
+        var fallback: PowerState?
         for ps in list {
             guard let desc = IOPSGetPowerSourceDescription(snapshot, ps)?.takeUnretainedValue() as? [String: Any],
                   let state = desc[kIOPSPowerSourceStateKey as String] as? String else {
                 continue
             }
+            let cap = desc[kIOPSCurrentCapacityKey as String] as? Int ?? 100
+            let maxCap = desc[kIOPSMaxCapacityKey as String] as? Int ?? 100
+            let level = maxCap > 0 ? Int(Double(cap) / Double(maxCap) * 100) : 100
+            let parsed = PowerState(plugged: state == kIOPSACPowerValue, level: level)
             if (desc[kIOPSTypeKey as String] as? String) == kIOPSInternalBatteryType {
-                return state == kIOPSACPowerValue
+                return parsed
             }
-            if fallbackState == nil {
-                fallbackState = state
+            if fallback == nil {
+                fallback = parsed
             }
         }
 
-        return fallbackState.map { $0 == kIOPSACPowerValue }
+        return fallback
     }
 }

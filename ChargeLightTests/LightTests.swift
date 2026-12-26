@@ -22,8 +22,8 @@ final class LightTests: XCTestCase {
     }
 
     func testUniformLayoutMatchesMetalStruct() {
-        XCTAssertEqual(MemoryLayout<LightUniforms>.size, 22 * MemoryLayout<Float>.size)
-        XCTAssertEqual(MemoryLayout<LightUniforms>.stride, 22 * MemoryLayout<Float>.stride)
+        XCTAssertEqual(MemoryLayout<LightUniforms>.size, 25 * MemoryLayout<Float>.size)
+        XCTAssertEqual(MemoryLayout<LightUniforms>.stride, 25 * MemoryLayout<Float>.stride)
         XCTAssertEqual(MemoryLayout<LightUniforms>.alignment, MemoryLayout<Float>.alignment)
     }
 
@@ -35,7 +35,14 @@ final class LightTests: XCTestCase {
         XCTAssertGreaterThan(uniforms(for: .unplug, at: 0).unplug, rail * 0.99)
         XCTAssertLessThan(uniforms(for: .unplug, at: 0.5).unplug, rail * 0.02)
 
-        for reaction in [LightScore.Reaction.plugIn, .unplug, .glow(warm: false), .glow(warm: true)] {
+        for style in WakeStyle.allCases {
+            XCTAssertEqual(uniforms(for: .wake(style), at: 0).wake, 0)
+            XCTAssertEqual(uniforms(for: .wake(style), at: LightScore.duration(.wake(style)) - 0.1).wake, 1)
+        }
+
+        let allReactions: [LightScore.Reaction] = [.plugIn, .unplug, .glow(warm: false), .glow(warm: true)]
+            + WakeStyle.allCases.map { .wake($0) }
+        for reaction in allReactions {
             XCTAssertLessThanOrEqual(LightScore.duration(reaction), 1.5)
         }
     }
@@ -49,8 +56,29 @@ final class LightTests: XCTestCase {
         XCTAssertEqual(ChargerSide.current(on: 0, override: "both"), .both)
     }
 
+    func testLowBatteryTransitionLogic() {
+        XCTAssertTrue(PowerMonitor.shouldTriggerLowBattery(
+            previous: PowerState(plugged: false, level: 21),
+            current: PowerState(plugged: false, level: 20)
+        ))
+        XCTAssertFalse(PowerMonitor.shouldTriggerLowBattery(
+            previous: PowerState(plugged: false, level: 20),
+            current: PowerState(plugged: false, level: 19)
+        ))
+        XCTAssertFalse(PowerMonitor.shouldTriggerLowBattery(
+            previous: PowerState(plugged: true, level: 25),
+            current: PowerState(plugged: false, level: 18)
+        ))
+        XCTAssertFalse(PowerMonitor.shouldTriggerLowBattery(
+            previous: PowerState(plugged: true, level: 21),
+            current: PowerState(plugged: true, level: 20)
+        ))
+    }
+
     @MainActor
     func testIdleCleanup() {
+        LivingLight.shared.uncover()
+        LivingLight.shared.failsafe()
         LivingLight.shared.finish()
         XCTAssertTrue(LivingLight.shared.isIdle)
     }
@@ -86,9 +114,13 @@ final class LightTests: XCTestCase {
             texture.getBytes(&pixels, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
         }
 
+        func alpha(_ x: Int, _ y: Int) -> Int {
+            Int(pixels[(y * width + x) * 4 + 3])
+        }
+
         func brightest(_ xs: Range<Int>, _ ys: Range<Int>) -> Int {
             ys.reduce(0) { maxAlpha, y in
-                xs.reduce(maxAlpha) { max($0, Int(pixels[(y * width + $1) * 4 + 3])) }
+                xs.reduce(maxAlpha) { max($0, alpha($1, y)) }
             }
         }
 
@@ -105,9 +137,22 @@ final class LightTests: XCTestCase {
         XCTAssertGreaterThan(brightest(0..<40, 300..<900), 150)
         XCTAssertGreaterThan(brightest(1400..<1440, 300..<900), 150)
 
-        for reaction in [LightScore.Reaction.plugIn, .unplug, .glow(warm: true)] {
+        for style in WakeStyle.allCases {
+            render(uniforms(for: .wake(style), at: 0))
+            var least = 255
+            for y in stride(from: 33, to: height, by: 3) {
+                for x in stride(from: 0, to: width, by: 3) {
+                    least = min(least, alpha(x, y))
+                }
+            }
+            XCTAssertGreaterThanOrEqual(least, 252, "\(style.rawValue) should cover the screen at t=0")
+        }
+
+        let fadeChecks: [LightScore.Reaction] = [.plugIn, .unplug, .glow(warm: true)]
+            + WakeStyle.allCases.map { .wake($0) }
+        for reaction in fadeChecks {
             render(uniforms(for: reaction, at: LightScore.duration(reaction) - 0.001))
-            XCTAssertLessThanOrEqual(brightest(0..<width, 0..<height), 6)
+            XCTAssertLessThanOrEqual(brightest(0..<width, 0..<height), 6, "\(reaction) should fade out cleanly")
         }
     }
 }
