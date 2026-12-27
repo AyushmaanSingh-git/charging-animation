@@ -26,6 +26,11 @@ final class LivingLight: NSObject {
     private var started: CFTimeInterval?
     private var reaction: LightScore.Reaction?
     private var base = LightUniforms()
+    private var activeScreen: NSScreen?
+    private var targetPill = CGRect.zero
+    private var targetRadius: CGFloat = 0
+    private var lastPillProbe: CFTimeInterval = 0
+    private var lastTickTime: CFTimeInterval?
     private var suppressWakeHalo = false
     private var frames = 0
     private var run = 0
@@ -40,7 +45,8 @@ final class LivingLight: NSObject {
     }
 
     var isIdle: Bool {
-        panel == nil && link == nil && strips.isEmpty && pending == nil && coveredAt == nil && failsafeMonitor == nil
+        panel == nil && link == nil && strips.isEmpty && pending == nil
+            && coveredAt == nil && failsafeMonitor == nil && activeScreen == nil
     }
 
     /// Loads the precompiled Metal pipeline off the main thread so the first reaction is instant.
@@ -233,6 +239,11 @@ final class LivingLight: NSObject {
 
         let snapshot = windows ?? (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]])
         let (pill, cornerRadius) = ScreenGeometry.pillRect(on: screen, windows: snapshot)
+        activeScreen = screen
+        targetPill = pill
+        targetRadius = cornerRadius
+        lastPillProbe = 0
+        lastTickTime = nil
         base = LightUniforms()
         base.W = Float(size.width)
         base.H = Float(size.height)
@@ -319,10 +330,32 @@ final class LivingLight: NSObject {
         let now = link.targetTimestamp
         let begin = started ?? now
         started = begin
+        let dt = lastTickTime.map { min(max(now - $0, 0), 0.1) } ?? (1.0 / 60.0)
+        lastTickTime = now
         let t = now - begin
         guard t < LightScore.duration(r) else {
             finish()
             return
+        }
+
+        // Follow Vorssaint's island as its Plugged in / On battery banner opens (only while animating).
+        if !r.isWake,
+           Preferences.autoDetectIsland,
+           Preferences.islandWidth == nil,
+           let screen = activeScreen,
+           screen.frame.size == CGSize(width: CGFloat(base.W), height: CGFloat(base.H)) {
+            if now - lastPillProbe >= 0.05 {
+                lastPillProbe = now
+                let updated = ScreenGeometry.pillRect(on: screen)
+                targetPill = updated.rect
+                targetRadius = updated.cornerRadius
+            }
+            let alpha = Float(1.0 - exp(-dt * 16.0))
+            base.pillX += (Float(targetPill.midX - screen.frame.minX) - base.pillX) * alpha
+            base.pillY += (Float(screen.frame.maxY - targetPill.maxY) - base.pillY) * alpha
+            base.pillW += (Float(targetPill.width) - base.pillW) * alpha
+            base.pillH += (Float(targetPill.height) - base.pillH) * alpha
+            base.pillR += (Float(targetRadius) - base.pillR) * alpha
         }
 
         LightScore.apply(r, at: t, to: &base)
@@ -385,6 +418,8 @@ final class LivingLight: NSObject {
         strips.forEach { $0.removeFromSuperlayer() }
         strips = []
         reaction = nil
+        activeScreen = nil
+        lastTickTime = nil
     }
 
     func finish() {
